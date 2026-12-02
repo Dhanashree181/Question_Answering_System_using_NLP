@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Question Answering System</title>
+<style>
+:root{--bg:#f6f7fb;--card:#fff;--ink:#1c2130;--muted:#667085;--accent:#4f46e5;--line:#e4e7ee;--hl:#fde68a}
+@media (prefers-color-scheme:dark){:root{--bg:#12141c;--card:#1b1f2b;--ink:#eceef5;--muted:#9aa3b5;--line:#2c3243;--hl:#6b5a12}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:24px 20px 8px;max-width:900px;margin:auto}h1{margin:0;font-size:1.6rem}header p{color:var(--muted);margin:4px 0 0}
+nav{max-width:900px;margin:12px auto;padding:0 20px;display:flex;gap:8px;flex-wrap:wrap}
+nav button,.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:9px 16px;border-radius:8px;cursor:pointer;font-size:.95rem}
+nav button.on,.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+main{max-width:900px;margin:auto;padding:0 20px 40px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}
+input[type=text],textarea,input[type=number]{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+textarea{min-height:110px;resize:vertical}label{font-size:.85rem;color:var(--muted);display:block;margin:10px 0 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}.hidden{display:none}
+.answer{font-size:1.4rem;font-weight:600;margin:0 0 6px}.meta{color:var(--muted);font-size:.85rem}
+mark{background:var(--hl);color:inherit;padding:0 2px;border-radius:3px}
+.chips span{display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:2px 8px;margin:2px;font-size:.85rem}
+h3{margin:14px 0 4px;font-size:.95rem}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stat{background:var(--bg);border-radius:8px;padding:12px}.stat b{display:block;font-size:1.4rem}
+details{margin-top:10px}summary{cursor:pointer;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><h1>Question Answering System</h1><p id="info">Loading dataset info…</p></header>
+<nav>
+  <button class="on" data-tab="ask">Ask a question</button>
+  <button data-tab="lab">NLTK Lab</button>
+  <button data-tab="eval">Evaluation</button>
+</nav>
+<main>
+  <section id="ask">
+    <div class="card">
+      <label>Where should the answer come from?</label>
+      <div class="row" style="margin-top:0">
+        <label style="margin:0"><input type="radio" name="mode" value="dataset" checked> Search the whole dataset</label>
+        <label style="margin:0"><input type="radio" name="mode" value="own"> My own text</label>
+      </div>
+      <div id="ownBox" class="hidden"><label>Paste a passage</label><textarea id="context" placeholder="Paste any paragraph here…"></textarea></div>
+      <label>Your question</label>
+      <input type="text" id="question" placeholder="e.g. Who designed the Eiffel Tower?">
+      <div class="row">
+        <button class="btn primary" id="askBtn">Get answer</button>
+        <button class="btn" id="randBtn">Try a random dataset question</button>
+      </div>
+      <p class="meta" id="hint"></p>
+    </div>
+    <div id="result" class="card hidden"></div>
+  </section>
+
+  <section id="lab" class="hidden">
+    <div class="card">
+      <label>Enter text to see each NLTK step</label>
+      <textarea id="labText">Marie Curie was born in Warsaw and won the Nobel Prize in 1903.</textarea>
+      <div class="row"><button class="btn primary" id="labBtn">Analyse</button></div>
+    </div>
+    <div id="labOut"></div>
+  </section>
+
+  <section id="eval" class="hidden">
+    <div class="card">
+      <label>Number of questions to test (10 – 1000)</label><input type="number" id="evalN" value="200" min="10" max="1000">
+      <label>No-answer threshold (higher = says “no answer” more often)</label><input type="number" id="thr" value="0.3" step="0.05" min="0" max="1">
+      <div class="row"><button class="btn primary" id="evalBtn">Run evaluation</button></div>
+    </div>
+    <div id="evalOut"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+async function api(path, body) {
+  const r = await fetch(path, {method: body ? "POST" : "GET", headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined});
+  return r.json();
+}
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
+function chips(list) { const d = el("div", "", "chips"); list.forEach(x => d.appendChild(el("span", x))); return d; }
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  ["ask", "lab", "eval"].forEach(t => $(t).classList.toggle("hidden", t !== b.dataset.tab));
+});
+document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = () =>
+  $("ownBox").classList.toggle("hidden", document.querySelector("input[name=mode]:checked").value !== "own"));
+
+api("/api/info").then(i => $("info").textContent = `Dataset: ${i.dataset} · ${i.passages} passages · ${i.questions} questions`);
+
+$("randBtn").onclick = async () => {
+  const r = await api("/api/random");
+  $("question").value = r.question;
+  $("hint").textContent = r.answers.length ? `Expected answer in dataset: ${r.answers[0]}` : "This question has no answer in its passage (SQuAD 2.0 style).";
+};
+$("question").addEventListener("keydown", e => { if (e.key === "Enter") $("askBtn").click(); });
+
+$("askBtn").onclick = async () => {
+  const own = document.querySelector("input[name=mode]:checked").value === "own";
+  const res = $("result"); res.classList.remove("hidden"); res.replaceChildren(el("p", "Thinking…", "meta"));
+  const r = await api("/api/ask", {question: $("question").value, context: own ? $("context").value : ""});
+  res.replaceChildren();
+  if (r.error) { res.appendChild(el("p", r.error)); return; }
+  res.appendChild(el("p", r.found ? r.answer : "No answer found", "answer"));
+  res.appendChild(el("p", `Question type: ${r.qtype} · method: ${r.method} · match score: ${r.score}` + (r.retrieval_score != null ? ` · retrieval score: ${r.retrieval_score}` : ""), "meta"));
+  if (r.sentence) {
+    res.appendChild(el("h3", "Source sentence"));
+    const p = el("p"); const i = r.answer ? r.sentence.indexOf(r.answer) : -1;
+    if (i >= 0 && r.answer !== r.sentence) { p.append(r.sentence.slice(0, i)); p.appendChild(el("mark", r.answer)); p.append(r.sentence.slice(i + r.answer.length)); }
+    else p.textContent = r.sentence;
+    res.appendChild(p);
+  }
+  res.appendChild(el("h3", "Question keywords after preprocessing")); res.appendChild(chips(r.question_tokens));
+  const d = el("details"); d.appendChild(el("summary", `Full passage (${r.source})`)); d.appendChild(el("p", r.passage)); res.appendChild(d);
+};
+
+$("labBtn").onclick = async () => {
+  const r = await api("/api/nltk", {text: $("labText").value}); const out = $("labOut"); out.replaceChildren();
+  if (r.error) { out.appendChild(el("p", r.error)); return; }
+  [["1. Sentence tokenization", r.sentences], ["2. Word tokenization", r.tokens], ["3. Stopword removal", r.without_stopwords],
+   ["4. Stemming (Porter)", r.stems], ["5. Lemmatization (WordNet)", r.lemmas], ["6. POS tagging", r.pos_tags], ["7. Named entities (ne_chunk)", r.entities]]
+   .forEach(([t, l]) => { const c = el("div", "", "card"); c.appendChild(el("h3", t)); c.appendChild(l.length ? chips(l) : el("p", "None found", "meta")); out.appendChild(c); });
+};
+
+$("evalBtn").onclick = async () => {
+  const out = $("evalOut"); out.replaceChildren(el("p", "Running… this can take a minute for large samples.", "meta"));
+  const r = await api("/api/evaluate", {n: +$("evalN").value, threshold: +$("thr").value});
+  const c = el("div", "", "card"), g = el("div", "", "stats");
+  [["Exact Match", r.exact_match + "%"], ["F1 score", r.f1 + "%"], ["F1 (answerable only)", r.f1_answerable + "%"],
+   ["No-answer accuracy", r.no_answer_accuracy === null ? "n/a" : r.no_answer_accuracy + "%"], ["Questions tested", r.questions]]
+   .forEach(([k, v]) => { const s = el("div", "", "stat"); s.appendChild(el("span", k, "meta")); s.appendChild(el("b", String(v))); g.appendChild(s); });
+  c.appendChild(g); out.replaceChildren(c);
+};
+</script>
+</body>
+</html>
